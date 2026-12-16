@@ -39,9 +39,12 @@ export const enter = (m, k, letters) => ({ i: m.clues[k].cells.find(i => !letter
 export const stepClue = (m, sel, delta, letters) => enter(m, (clueAt(m, sel).k + delta + m.clues.length) % m.clues.length, letters);
 
 // Typing and backspace return {edits, sel}.
-export function type(m, { sel }, ch) {
-  const w = clueAt(m, sel).cells;
-  return { edits: [{ i: sel.i, l: ch }], sel: { i: w[Math.min(w.indexOf(sel.i) + 1, w.length - 1)], dir: usableDir(m, sel.i, sel.dir) } };
+// Typing that completes the word (filling its last empty square, or typing in its last square) jumps to the next clue.
+export function type(m, { sel, letters }, ch) {
+  const w = clueAt(m, sel).cells, p = w.indexOf(sel.i), edits = [{ i: sel.i, l: ch }];
+  const after = letters.map((l, i) => (i === sel.i ? ch : l));
+  if (w.every(i => after[i]) && (!letters[sel.i] || p === w.length - 1)) return { edits, sel: stepClue(m, sel, 1, after) };
+  return { edits, sel: { i: w[Math.min(p + 1, w.length - 1)], dir: usableDir(m, sel.i, sel.dir) } };
 }
 export function back(m, { sel, letters }) {
   if (letters[sel.i]) return { edits: [{ i: sel.i, l: '' }], sel };

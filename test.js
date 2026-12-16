@@ -23,10 +23,18 @@ assert.deepEqual(m.cells[1].clue, { A: 0 });
 assert.equal(usableDir(m, 1, 'D'), 'A');
 assert.equal(usableDir(m, 3, 'A'), 'D');
 
-// typing advances inside the word and stops at its end
-let r = type(m, { sel: { i: 0, dir: 'A' } }, 'X');
+// typing advances inside the word
+let r = type(m, { sel: { i: 0, dir: 'A' }, letters: empty }, 'X');
 assert.deepEqual(r.edits, [{ i: 0, l: 'X' }]); assert.equal(r.sel.i, 1);
-assert.equal(type(m, { sel: { i: 2, dir: 'A' } }, 'X').sel.i, 2);
+// last square typed but word not full: stay put
+assert.equal(type(m, { sel: { i: 2, dir: 'A' }, letters: empty }, 'X').sel.i, 2);
+// completing the word jumps to the next clue (4-Across, first empty square)
+const two = ['A', 'B', '', '', '', '', '', '', ''];
+assert.deepEqual(type(m, { sel: { i: 2, dir: 'A' }, letters: two }, 'C').sel, { i: 6, dir: 'A' });
+// filling a middle gap that completes the word also jumps
+assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', '', 'C', ...empty.slice(3)] }, 'B').sel.i, 6);
+// overwriting a middle letter of a full word does not jump
+assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', 'B', 'C', ...empty.slice(3)] }, 'Q').sel.i, 2);
 
 // backspace: clears current if filled, else steps back and clears
 assert.deepEqual(back(m, { sel: { i: 1, dir: 'A' }, letters: ['', 'Q', ...empty.slice(2)] }).edits, [{ i: 1, l: '' }]);
