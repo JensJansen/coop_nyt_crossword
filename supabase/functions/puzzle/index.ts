@@ -1,5 +1,5 @@
 // Supabase Edge Function "puzzle": GET ?date=YYYY-MM-DD -> NYT puzzle JSON (board SVG stripped).
-// Exists only because NYT sends no CORS header. Deploy with JWT verification OFF.
+// Exists only because NYT sends no CORS header. The page calls it with the publishable key as Bearer token.
 // ponytail: no caching; fetches NYT live per load. Add a puzzles table if NYT starts blocking or rate-limiting.
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 

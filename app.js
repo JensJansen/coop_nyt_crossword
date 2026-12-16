@@ -1,14 +1,32 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { buildModel, clueAt, flip, pick, turn, move, enter, stepClue, type, back, scope, checkEdits, revealEdits, solved } from './grid.js';
 
 const SUPABASE_URL = 'https://yqabutnbhngladtbqnhy.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_DaykH_OOi1sbGl1VcSmQ5g_c06zJbgS'; // publishable: safe in the page
 const PUZZLE_API = location.hostname === 'localhost' ? '/api/puzzle' : `${SUPABASE_URL}/functions/v1/puzzle`;
+const IDLE_CAP = 300000; // timer counts gaps between edits up to 5 min; must match put_cells in schema.sql
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const etDate = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-const date = new URLSearchParams(location.search).get('date') || etDate();
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 
-let m, letters, marks, sel, cellEls, clueEls, autocheck = false;
+// Room = group code + date, both in the URL so the link is the invite.
+const params = new URLSearchParams(location.search);
+const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date')) ? params.get('date') : etDate();
+let group = (params.get('g') || localStorage.group || '').toLowerCase();
+if (!/^[a-z0-9-]{4,40}$/.test(group)) group = newCode();
+localStorage.group = group;
+history.replaceState(null, '', `?g=${group}&date=${date}`);
+let name = localStorage.name;
+while (!name) name = (prompt('Your name (shown to the other players):') || '').trim().slice(0, 12) || null;
+localStorage.name = name;
+const TAB = crypto.randomUUID(); // tags our own writes so we can skip their echo
+
+let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false;
+let players = {}, online = {}, activeMs = 0, lastEdit = 0, ch, subscribed = false, tracked = '', trackTimer;
+let queue = Promise.resolve();
 
 let toastTimer;
 function toast(text, ms = 2500) {
@@ -16,10 +34,49 @@ function toast(text, ms = 2500) {
   clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => ($('msg').hidden = true), ms);
 }
 
-// Single entry point for every letter/mark change, so multiplayer sync can hook in here.
+// Time since the last edit, capped; clamped at 0 because lastEdit can come from the server's clock.
+const gap = now => Math.max(0, Math.min(now - lastEdit, IDLE_CAP));
+
+// Apply letter/mark changes from anyone, mirroring the server's timer bookkeeping.
+function apply(list, by) {
+  for (const e of list) { letters[e.i] = e.l; marks[e.i] = e.m || ''; authors[e.i] = by; }
+  const now = Date.now();
+  if (lastEdit) activeMs += gap(now);
+  lastEdit = now;
+  if (solved(m, letters) && !marks.includes('r')) toast('Solved! 🎉', 0);
+}
+
+// Our own changes: apply locally, then save in order (serialised so fast typing can't reorder).
 function edit(list) {
-  for (const e of list) { letters[e.i] = e.l; marks[e.i] = e.m || ''; }
-  if (list.length && solved(m, letters) && !marks.includes('r')) toast('Solved! 🎉', 0);
+  if (!list.length) return;
+  apply(list, name);
+  const cells = list.map(e => ({ i: e.i, l: e.l, m: e.m || '', t: TAB }));
+  queue = queue
+    .then(() => sb.rpc('put_cells', { p_code: group, p_date: date, p_name: name, p_cells: cells }))
+    .then(({ error }) => error && toast(`Not saved: ${error.message}`));
+}
+
+// Full state from the server: on connect, reconnect and when the tab wakes up.
+async function snapshot() {
+  await queue;
+  const { data, error } = await sb.rpc('join_room', { p_code: group, p_date: date, p_name: name });
+  if (error) return toast(/room full/.test(error.message) ? 'This room already has 4 players.' : `Couldn't join: ${error.message}`, 0);
+  letters.fill(''); marks.fill(''); authors.fill('');
+  for (const [i, l, mk, a] of data.cells) { letters[i] = l; marks[i] = mk; authors[i] = a; }
+  players = data.players; activeMs = data.active_ms; lastEdit = data.last_edit ? Date.parse(data.last_edit) : 0;
+  render();
+}
+
+function connect() {
+  ch = sb.channel(`room:${group}:${date}`, { config: { presence: { key: name } } })
+    .on('broadcast', { event: 'cells' }, ({ payload: p }) => { if (p.cells[0]?.t !== TAB) { apply(p.cells, p.by); render(); } })
+    .on('broadcast', { event: 'players' }, ({ payload: p }) => { players = p.players; render(); })
+    .on('presence', { event: 'sync' }, () => { online = ch.presenceState(); render(); })
+    .subscribe(s => {
+      subscribed = s === 'SUBSCRIBED';
+      if (subscribed) { tracked = ''; snapshot(); }
+    });
+  document.addEventListener('visibilitychange', () => !document.hidden && snapshot());
 }
 
 function buildDom() {
@@ -38,20 +95,44 @@ function buildDom() {
     return li;
   });
   $('by').textContent = m.by && `by ${m.by}`;
+  $('room').textContent = `Group ${group} · you are ${name}`;
 }
 
 function render() {
   const cur = clueAt(m, sel), word = new Set(cur.cells), cross = m.cells[sel.i].clue[flip(cur.dir)];
+  // other players' cursors and words, in their colour
+  const ow = {}, oc = {};
+  for (const [n, [p]] of Object.entries(online)) {
+    if (n === name || !m.cells[p?.i]) continue;
+    const c = players[n] ?? 0;
+    for (const i of clueAt(m, p).cells) ow[i] = c;
+    oc[p.i] = c;
+  }
   m.cells.forEach((c, i) => {
     if (!c) return;
-    const l = letters[i], bad = marks[i] === 'x' || (autocheck && l && l !== c.a);
-    cellEls[i].className = `c t${c.t}${i === sel.i ? ' sel' : word.has(i) ? ' word' : ''}${bad ? ' x' : ''}${marks[i] === 'r' ? ' r' : ''}${l.length > 1 ? ' long' : ''}`;
+    const l = letters[i], bad = marks[i] === 'x' || (autocheck && l && l !== c.a), a = players[authors[i]];
+    cellEls[i].className = `c t${c.t}${i === sel.i ? ' sel' : word.has(i) ? ' word' : i in ow ? ` ow${ow[i]}` : ''}${i in oc ? ` oc${oc[i]}` : ''}`
+      + `${a !== undefined ? ` a${a}` : ''}${bad ? ' x' : ''}${marks[i] === 'r' ? ' r' : ''}${l.length > 1 ? ' long' : ''}`;
     cellEls[i].lastChild.textContent = l;
   });
   clueEls.forEach((li, k) => { li.classList.toggle('cur', k === cur.k); li.classList.toggle('cross', k === cross); });
   $('clue').replaceChildren(el('b', '', cur.n + cur.dir), cur.text);
+  $('who').replaceChildren(...Object.keys(online).map(n => {
+    const d = el('span', 'dot', n[0].toUpperCase()); d.title = n; d.style.background = `var(--p${players[n] ?? 0})`; return d;
+  }));
   cellEls[sel.i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (matchMedia('(min-width: 900px)').matches) clueEls[cur.k].scrollIntoView({ block: 'nearest' });
+  // share our cursor; debounced because presence updates are rate-limited and a burst can drop the last one
+  if (subscribed && tracked !== sel.i + sel.dir) {
+    tracked = sel.i + sel.dir;
+    clearTimeout(trackTimer); trackTimer = setTimeout(() => ch.track({ i: sel.i, dir: sel.dir }), 200);
+  }
+}
+
+function showTime() {
+  const done = solved(m, letters);
+  const ms = activeMs + (lastEdit && !done ? gap(Date.now()) : 0), s = Math.floor(ms / 1000);
+  $('time').textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function press(key) {
@@ -111,7 +192,7 @@ function wire() {
       const list = checkEdits(m, letters, idxs);
       edit(list);
       if (!list.length) toast('No mistakes found');
-    } else if (s !== 'puzzle' || confirm('Reveal the whole puzzle?')) edit(revealEdits(m, letters, idxs));
+    } else if (s !== 'puzzle' || confirm('Reveal the whole puzzle for everyone?')) edit(revealEdits(m, letters, idxs));
     $('menu').hidden = true; render();
   });
   $('auto').onclick = () => {
@@ -119,18 +200,23 @@ function wire() {
     $('auto').textContent = `Autocheck: ${autocheck ? 'on' : 'off'}`; $('auto').classList.toggle('on', autocheck);
     render();
   };
-
+  $('invite').onclick = () => {
+    $('menu').hidden = true;
+    if (navigator.share) navigator.share({ title: 'Coop Crossword', url: location.href }).catch(() => {});
+    else navigator.clipboard.writeText(location.href).then(() => toast('Invite link copied'));
+  };
 }
 
 async function load() {
   $('date').value = date; $('date').max = etDate(1);
-  $('date').onchange = e => e.target.value && (location.search = `?date=${e.target.value}`);
-  const r = await fetch(`${PUZZLE_API}?date=${date}`);
+  $('date').onchange = e => e.target.value && (location.search = `?g=${group}&date=${e.target.value}`);
+  const r = await fetch(`${PUZZLE_API}?date=${date}`, { headers: { authorization: `Bearer ${SUPABASE_KEY}`, apikey: SUPABASE_KEY } });
   if (!r.ok) return toast(r.status === 404 ? `No puzzle for ${date} yet.` : `Couldn't load the puzzle (${r.status}).`, 0);
   m = buildModel(await r.json());
-  letters = Array(m.cells.length).fill(''); marks = Array(m.cells.length).fill('');
+  letters = Array(m.cells.length).fill(''); marks = [...letters]; authors = [...letters];
   sel = enter(m, 0, letters);
-  buildDom(); wire(); render();
+  buildDom(); wire(); render(); connect();
+  setInterval(showTime, 1000); showTime();
 }
 
 load().catch(err => { console.error(err); toast("Couldn't load the puzzle.", 0); });

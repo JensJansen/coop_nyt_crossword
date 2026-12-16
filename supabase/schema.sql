@@ -55,7 +55,7 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   if jsonb_array_length(p_cells) > 500 then raise exception 'too many cells'; end if;
   update rooms set
-    active_ms = active_ms + coalesce(least(extract(epoch from now() - last_edit) * 1000, 300000), 0)::bigint,
+    active_ms = active_ms + least(coalesce(extract(epoch from now() - last_edit) * 1000, 0), 300000)::bigint,
     last_edit = now()
   where code = p_code and date = p_date and players -> p_name is not null;
   if not found then raise exception 'join the room first'; end if;

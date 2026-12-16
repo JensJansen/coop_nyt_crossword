@@ -12,11 +12,14 @@
 <body>
 <header>
   <input type="date" id="date" aria-label="Puzzle date">
-  <span id="by"></span>
+  <span id="time">0:00</span>
+  <span id="who"></span>
   <button id="listBtn" aria-label="Clue list">☰</button>
-  <button id="menuBtn" aria-label="Check and reveal">⋯</button>
+  <button id="menuBtn" aria-label="Menu">⋯</button>
 </header>
 <div id="menu" hidden>
+  <div id="room"></div>
+  <button id="invite">Invite players (share link)</button>
   <div>Check <button data-a="check" data-s="letter">Letter</button><button data-a="check" data-s="word">Word</button><button data-a="check" data-s="puzzle">Puzzle</button></div>
   <div>Reveal <button data-a="reveal" data-s="letter">Letter</button><button data-a="reveal" data-s="word">Word</button><button data-a="reveal" data-s="puzzle">Puzzle</button></div>
   <button id="auto">Autocheck: off</button>
@@ -26,6 +29,7 @@
   <aside id="clues">
     <section><h3>Across</h3><ol id="across"></ol></section>
     <section><h3>Down</h3><ol id="down"></ol></section>
+    <p id="by"></p>
   </aside>
 </main>
 <div id="bar"><button id="prev" aria-label="Previous clue">‹</button><div id="clue"></div><button id="next" aria-label="Next clue">›</button></div>
