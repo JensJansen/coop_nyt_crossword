@@ -21,7 +21,8 @@ const TAB = crypto.randomUUID(); // tags our own writes so we can skip their ech
 
 let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false;
 let players = {}, online = {}, activeMs = 0, lastEdit = 0, ch, subscribed = false, tracked = '', trackTimer;
-let queue = Promise.resolve();
+let queue = Promise.resolve(), changes = 0;
+const RESYNC = 10000;
 
 let toastTimer;
 function toast(text, ms = 2500) {
@@ -35,6 +36,7 @@ const gap = now => Math.max(0, Math.min(now - lastEdit, IDLE_CAP));
 // Apply letter/mark changes from anyone, mirroring the server's timer bookkeeping.
 function apply(list, by) {
   for (const e of list) { letters[e.i] = e.l; marks[e.i] = e.m || ''; authors[e.i] = by; }
+  changes++;
   const now = Date.now();
   if (lastEdit) activeMs += gap(now);
   lastEdit = now;
@@ -51,27 +53,40 @@ function edit(list) {
     .then(({ error }) => error && toast(`Not saved: ${error.message}`));
 }
 
-// Full state from the server: on connect, reconnect and when the tab wakes up.
+// Full state from the server: on connect, when the tab wakes up, and every RESYNC ms as a safety net
+// for broadcasts lost to a silently dead socket. Skipped if anything changed while it was in flight,
+// so it can never roll back a newer edit (the next round picks it up).
+let syncing = false;
 async function snapshot() {
-  await queue;
-  const { data, error } = await sb.rpc('join_room', { p_code: group, p_date: date, p_name: name });
+  if (syncing) return;
+  syncing = true;
+  let seen, data, error;
+  try {
+    await queue;
+    seen = changes;
+    ({ data, error } = await sb.rpc('join_room', { p_code: group, p_date: date, p_name: name }));
+  } finally { syncing = false; }
   if (error) return toast(/room full/.test(error.message) ? 'This room already has 4 players.' : `Couldn't join: ${error.message}`, 0);
+  if (seen !== changes) return;
   letters.fill(''); marks.fill(''); authors.fill('');
   for (const [i, l, mk, a] of data.cells) { letters[i] = l; marks[i] = mk; authors[i] = a; }
   players = data.players; activeMs = data.active_ms; lastEdit = data.last_edit ? Date.parse(data.last_edit) : 0;
   render();
 }
 
+// Live channel. On error/timeout/close, throw it away and build a fresh one after a short pause.
 function connect() {
-  ch = sb.channel(`room:${group}:${date}`, { config: { presence: { key: name } } })
+  const c = ch = sb.channel(`room:${group}:${date}`, { config: { presence: { key: name } } })
     .on('broadcast', { event: 'cells' }, ({ payload: p }) => { if (p.cells[0]?.t !== TAB) { apply(p.cells, p.by); render(); } })
     .on('broadcast', { event: 'players' }, ({ payload: p }) => { players = p.players; render(); })
-    .on('presence', { event: 'sync' }, () => { online = ch.presenceState(); render(); })
+    .on('presence', { event: 'sync' }, () => { online = c.presenceState(); render(); })
     .subscribe(s => {
+      if (c !== ch) return; // a channel we already replaced
       subscribed = s === 'SUBSCRIBED';
+      $('who').classList.toggle('off', !subscribed);
       if (subscribed) { tracked = ''; snapshot(); }
+      else setTimeout(() => { if (c === ch) { ch = null; sb.removeChannel(c); connect(); } }, 3000);
     });
-  document.addEventListener('visibilitychange', () => !document.hidden && snapshot());
 }
 
 function buildDom() {
@@ -211,6 +226,8 @@ async function load() {
   letters = Array(m.cells.length).fill(''); marks = [...letters]; authors = [...letters];
   sel = enter(m, 0, letters);
   buildDom(); wire(); render(); connect();
+  document.addEventListener('visibilitychange', () => !document.hidden && snapshot());
+  setInterval(() => !document.hidden && snapshot(), RESYNC);
   setInterval(showTime, 1000); showTime();
 }
 

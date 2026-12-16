@@ -15,6 +15,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-
 header input { font: inherit; font-size: 15px; }
 #time { font-size: 15px; font-variant-numeric: tabular-nums; color: #333; }
 #who { flex: 1; min-width: 0; display: flex; }
+#who.off { opacity: .3; } /* live connection down; resync still runs */
 .dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; margin-right: -4px; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 #by { font-size: 13px; color: #555; margin: 8px 6px; }
 header button { font-size: 22px; width: 40px; height: 36px; border-radius: 8px; }
