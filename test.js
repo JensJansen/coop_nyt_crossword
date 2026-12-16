@@ -33,6 +33,10 @@ const two = ['A', 'B', '', '', '', '', '', '', ''];
 assert.deepEqual(type(m, { sel: { i: 2, dir: 'A' }, letters: two }, 'C').sel, { i: 6, dir: 'A' });
 // filling a middle gap that completes the word also jumps
 assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', '', 'C', ...empty.slice(3)] }, 'B').sel.i, 6);
+// a full next clue is skipped: 4-Across full -> lands on 1-Down's first empty square (3)
+assert.deepEqual(type(m, { sel: { i: 2, dir: 'A' }, letters: ['A', 'B', '', '', '', '', 'F', 'G', 'H'] }, 'C').sel, { i: 3, dir: 'D' });
+// whole grid full: falls back to the plain next clue
+assert.equal(type(m, { sel: { i: 2, dir: 'A' }, letters: ['A', 'B', '', 'D', '', 'E', 'F', 'G', 'H'] }, 'C').sel.i, 6);
 // overwriting a middle letter of a full word does not jump
 assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', 'B', 'C', ...empty.slice(3)] }, 'Q').sel.i, 2);
 

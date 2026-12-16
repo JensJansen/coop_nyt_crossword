@@ -37,13 +37,19 @@ export function move(m, sel, dx, dy) {
 // Jump to clue k, landing on its first empty cell.
 export const enter = (m, k, letters) => ({ i: m.clues[k].cells.find(i => !letters[i]) ?? m.clues[k].cells[0], dir: m.clues[k].dir });
 export const stepClue = (m, sel, delta, letters) => enter(m, (clueAt(m, sel).k + delta + m.clues.length) % m.clues.length, letters);
+// Next clue (wrapping) that still has an empty square; if the grid is full, just the next clue.
+export function nextOpen(m, sel, letters) {
+  const k0 = clueAt(m, sel).k, n = m.clues.length;
+  for (let d = 1; d < n; d++) if (m.clues[(k0 + d) % n].cells.some(i => !letters[i])) return enter(m, (k0 + d) % n, letters);
+  return stepClue(m, sel, 1, letters);
+}
 
 // Typing and backspace return {edits, sel}.
-// Typing that completes the word (filling its last empty square, or typing in its last square) jumps to the next clue.
+// Typing that completes the word (filling its last empty square, or typing in its last square) jumps to the next unfinished clue.
 export function type(m, { sel, letters }, ch) {
   const w = clueAt(m, sel).cells, p = w.indexOf(sel.i), edits = [{ i: sel.i, l: ch }];
   const after = letters.map((l, i) => (i === sel.i ? ch : l));
-  if (w.every(i => after[i]) && (!letters[sel.i] || p === w.length - 1)) return { edits, sel: stepClue(m, sel, 1, after) };
+  if (w.every(i => after[i]) && (!letters[sel.i] || p === w.length - 1)) return { edits, sel: nextOpen(m, sel, after) };
   return { edits, sel: { i: w[Math.min(p + 1, w.length - 1)], dir: usableDir(m, sel.i, sel.dir) } };
 }
 export function back(m, { sel, letters }) {
