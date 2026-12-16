@@ -10,15 +10,10 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const etDate = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
-
-// Room = group code + date, both in the URL so the link is the invite.
+// Room = group + date. ponytail: one shared group for everyone; per-group codes when more than one crew uses it.
+const group = 'main';
 const params = new URLSearchParams(location.search);
 const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date')) ? params.get('date') : etDate();
-let group = (params.get('g') || localStorage.group || '').toLowerCase();
-if (!/^[a-z0-9-]{4,40}$/.test(group)) group = newCode();
-localStorage.group = group;
-history.replaceState(null, '', `?g=${group}&date=${date}`);
 let name = localStorage.name;
 while (!name) name = (prompt('Your name (shown to the other players):') || '').trim().slice(0, 12) || null;
 localStorage.name = name;
@@ -95,7 +90,7 @@ function buildDom() {
     return li;
   });
   $('by').textContent = m.by && `by ${m.by}`;
-  $('room').textContent = `Group ${group} · you are ${name}`;
+  $('room').textContent = `You are ${name}`;
 }
 
 function render() {
@@ -209,7 +204,7 @@ function wire() {
 
 async function load() {
   $('date').value = date; $('date').max = etDate(1);
-  $('date').onchange = e => e.target.value && (location.search = `?g=${group}&date=${e.target.value}`);
+  $('date').onchange = e => e.target.value && (location.search = `?date=${e.target.value}`);
   const r = await fetch(`${PUZZLE_API}?date=${date}`, { headers: { authorization: `Bearer ${SUPABASE_KEY}`, apikey: SUPABASE_KEY } });
   if (!r.ok) return toast(r.status === 404 ? `No puzzle for ${date} yet.` : `Couldn't load the puzzle (${r.status}).`, 0);
   m = buildModel(await r.json());
