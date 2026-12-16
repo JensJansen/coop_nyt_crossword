@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Coop Crossword</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header>
+  <input type="date" id="date" aria-label="Puzzle date">
+  <span id="by"></span>
+  <button id="listBtn" aria-label="Clue list">☰</button>
+  <button id="menuBtn" aria-label="Check and reveal">⋯</button>
+</header>
+<div id="menu" hidden>
+  <div>Check <button data-a="check" data-s="letter">Letter</button><button data-a="check" data-s="word">Word</button><button data-a="check" data-s="puzzle">Puzzle</button></div>
+  <div>Reveal <button data-a="reveal" data-s="letter">Letter</button><button data-a="reveal" data-s="word">Word</button><button data-a="reveal" data-s="puzzle">Puzzle</button></div>
+  <button id="auto">Autocheck: off</button>
+</div>
+<main>
+  <div id="gridWrap"><div id="grid"></div></div>
+  <aside id="clues">
+    <section><h3>Across</h3><ol id="across"></ol></section>
+    <section><h3>Down</h3><ol id="down"></ol></section>
+  </aside>
+</main>
+<div id="bar"><button id="prev" aria-label="Previous clue">‹</button><div id="clue"></div><button id="next" aria-label="Next clue">›</button></div>
+<div id="kb"></div>
+<div id="msg" hidden></div>
+</body>
+</html>
