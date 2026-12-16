@@ -37,12 +37,16 @@ export function move(m, sel, dx, dy) {
 // Jump to clue k, landing on its first empty cell.
 export const enter = (m, k, letters) => ({ i: m.clues[k].cells.find(i => !letters[i]) ?? m.clues[k].cells[0], dir: m.clues[k].dir });
 export const stepClue = (m, sel, delta, letters) => enter(m, (clueAt(m, sel).k + delta + m.clues.length) % m.clues.length, letters);
-// Next clue (wrapping) that still has an empty square; if the grid is full, just the next clue.
-export function nextOpen(m, sel, letters) {
+// Next (delta 1) or previous (-1) clue, wrapping, that still has an empty square; if the grid is full, just the adjacent clue.
+export function nextOpen(m, sel, letters, delta = 1) {
   const k0 = clueAt(m, sel).k, n = m.clues.length;
-  for (let d = 1; d < n; d++) if (m.clues[(k0 + d) % n].cells.some(i => !letters[i])) return enter(m, (k0 + d) % n, letters);
-  return stepClue(m, sel, 1, letters);
+  for (let d = 1; d < n; d++) {
+    const k = (k0 + d * delta + n * n) % n;
+    if (m.clues[k].cells.some(i => !letters[i])) return enter(m, k, letters);
+  }
+  return stepClue(m, sel, delta, letters);
 }
+export const isFull = (m, letters) => m.cells.every((c, i) => !c || letters[i]);
 
 // Typing and backspace return {edits, sel}.
 // Typing that completes the word (filling its last empty square, or typing in its last square) jumps to the next unfinished clue.

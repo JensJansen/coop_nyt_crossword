@@ -3,7 +3,7 @@
 //   D # E        down:   col0 (0,3,6), col2 (2,5,8)
 //   F G H        cells 1 and 7 are across-only, 3 and 5 are down-only
 import assert from 'node:assert/strict';
-import { buildModel, usableDir, move, stepClue, enter, type, back, scope, wrong, checkEdits, revealEdits, solved, turn } from './grid.js';
+import { buildModel, usableDir, move, stepClue, enter, type, back, scope, wrong, checkEdits, revealEdits, solved, turn, nextOpen, isFull } from './grid.js';
 
 const cell = (answer, clues, label) => ({ answer, clues, ...(label && { label }) });
 const raw = { publicationDate: '2000-01-01', constructors: ['T'], body: [{
@@ -37,6 +37,11 @@ assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', '', 'C', ...empty
 assert.deepEqual(type(m, { sel: { i: 2, dir: 'A' }, letters: ['A', 'B', '', '', '', '', 'F', 'G', 'H'] }, 'C').sel, { i: 3, dir: 'D' });
 // whole grid full: falls back to the plain next clue
 assert.equal(type(m, { sel: { i: 2, dir: 'A' }, letters: ['A', 'B', '', 'D', '', 'E', 'F', 'G', 'H'] }, 'C').sel.i, 6);
+// next/prev buttons skip finished clues in both directions
+const partial = ['A', 'B', 'C', '', '', '', 'F', 'G', 'H']; // both acrosses full
+assert.deepEqual(nextOpen(m, { i: 0, dir: 'A' }, partial, 1), { i: 3, dir: 'D' });
+assert.deepEqual(nextOpen(m, { i: 0, dir: 'A' }, partial, -1), { i: 5, dir: 'D' });
+assert.equal(isFull(m, partial), false);
 // overwriting a middle letter of a full word does not jump
 assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', 'B', 'C', ...empty.slice(3)] }, 'Q').sel.i, 2);
 

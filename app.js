@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { buildModel, clueAt, flip, pick, turn, move, enter, stepClue, type, back, scope, checkEdits, revealEdits, solved } from './grid.js';
+import { buildModel, clueAt, flip, pick, turn, move, enter, nextOpen, type, back, scope, checkEdits, revealEdits, solved, isFull } from './grid.js';
 
 const SUPABASE_URL = 'https://yqabutnbhngladtbqnhy.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DaykH_OOi1sbGl1VcSmQ5g_c06zJbgS'; // publishable: safe in the page
@@ -21,7 +21,7 @@ const TAB = crypto.randomUUID(); // tags our own writes so we can skip their ech
 
 let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false;
 let players = {}, online = {}, activeMs = 0, lastEdit = 0, ch, subscribed = false, tracked = '', trackTimer;
-let queue = Promise.resolve(), changes = 0;
+let queue = Promise.resolve(), changes = 0, stamp = []; // stamp[i] = value of `changes` when cell i last changed here
 const RESYNC = 10000;
 
 let toastTimer;
@@ -35,12 +35,11 @@ const gap = now => Math.max(0, Math.min(now - lastEdit, IDLE_CAP));
 
 // Apply letter/mark changes from anyone, mirroring the server's timer bookkeeping.
 function apply(list, by) {
-  for (const e of list) { letters[e.i] = e.l; marks[e.i] = e.m || ''; authors[e.i] = by; }
   changes++;
+  for (const e of list) { letters[e.i] = e.l; marks[e.i] = e.m || ''; authors[e.i] = by; stamp[e.i] = changes; }
   const now = Date.now();
   if (lastEdit) activeMs += gap(now);
   lastEdit = now;
-  if (solved(m, letters) && !marks.includes('r')) toast('Solved! 🎉', 0);
 }
 
 // Our own changes: apply locally, then save in order (serialised so fast typing can't reorder).
@@ -54,8 +53,8 @@ function edit(list) {
 }
 
 // Full state from the server: on connect, when the tab wakes up, and every RESYNC ms as a safety net
-// for broadcasts lost to a silently dead socket. Skipped if anything changed while it was in flight,
-// so it can never roll back a newer edit (the next round picks it up).
+// for broadcasts lost to a dead socket. Merged per square: a square that changed here while the
+// request was in flight keeps its newer value, every other square takes the server's.
 let syncing = false;
 async function snapshot() {
   if (syncing) return;
@@ -67,10 +66,14 @@ async function snapshot() {
     ({ data, error } = await sb.rpc('join_room', { p_code: group, p_date: date, p_name: name }));
   } finally { syncing = false; }
   if (error) return toast(/room full/.test(error.message) ? 'This room already has 4 players.' : `Couldn't join: ${error.message}`, 0);
-  if (seen !== changes) return;
-  letters.fill(''); marks.fill(''); authors.fill('');
-  for (const [i, l, mk, a] of data.cells) { letters[i] = l; marks[i] = mk; authors[i] = a; }
-  players = data.players; activeMs = data.active_ms; lastEdit = data.last_edit ? Date.parse(data.last_edit) : 0;
+  const srv = new Map(data.cells.map(c => [c[0], c]));
+  m.cells.forEach((c, i) => {
+    if (!c || stamp[i] > seen) return;
+    const [, l = '', mk = '', a = ''] = srv.get(i) ?? [];
+    letters[i] = l; marks[i] = mk; authors[i] = a;
+  });
+  players = data.players;
+  if (seen === changes) { activeMs = data.active_ms; lastEdit = data.last_edit ? Date.parse(data.last_edit) : 0; }
   render();
 }
 
@@ -137,12 +140,54 @@ function render() {
     tracked = sel.i + sel.dir;
     clearTimeout(trackTimer); trackTimer = setTimeout(() => ch.track({ i: sel.i, dir: sel.dir }), 200);
   }
+  checkDone();
 }
 
+// When the grid becomes full (by anyone, or already full on load): success with everyone who has a
+// letter in the grid and the time, or a heads-up that something is wrong.
+let wasFull = false;
+function checkDone() {
+  const full = isFull(m, letters);
+  if (full && !wasFull) {
+    const ok = solved(m, letters);
+    $('doneTitle').textContent = ok ? 'Solved! 🎉' : 'Almost…';
+    if (ok) {
+      const who = [...new Set(m.cells.flatMap((c, i) => (c && authors[i] ? [authors[i]] : [])))];
+      const names = who.flatMap((n, k) => {
+        const b = el('b', '', n); b.style.color = `var(--p${players[n] ?? 0})`;
+        return [k ? (k === who.length - 1 ? ' and ' : ', ') : '', b];
+      });
+      const helped = marks.filter(x => x === 'r').length;
+      $('doneText').replaceChildren('Congratulations ', ...names, `! Finished in ${fmt(activeMs)}.`,
+        helped ? ` (${helped} square${helped > 1 ? 's' : ''} revealed)` : '');
+    } else $('doneText').replaceChildren('Every square is filled, but something is wrong somewhere. Try ⋯ → Check.');
+    $('done').showModal();
+  }
+  wasFull = full;
+}
+
+const fmt = ms => {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600);
+  return `${h ? h + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
 function showTime() {
-  const done = solved(m, letters);
-  const ms = activeMs + (lastEdit && !done ? gap(Date.now()) : 0), s = Math.floor(ms / 1000);
-  $('time').textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  $('time').textContent = fmt(activeMs + (lastEdit && !solved(m, letters) ? gap(Date.now()) : 0));
+}
+
+// Reload when the site is updated, so no one keeps playing on old code. Pre-fetching with
+// cache: 'reload' refreshes the browser cache first, else the reload could serve the old files.
+const FILES = ['index.html', 'app.js', 'grid.js', 'style.css'];
+let version;
+async function checkUpdate() {
+  const tags = await Promise.all(FILES.map(f => fetch(f, { method: 'HEAD', cache: 'no-store' }).then(r => r.headers.get('etag')))).catch(() => null);
+  if (!tags || tags.includes(null)) return; // offline, or a server without ETags (local dev)
+  const v = tags.join();
+  if (version && v !== version) {
+    await queue;
+    await Promise.all(FILES.map(f => fetch(f, { cache: 'reload' }))).catch(() => {});
+    return location.reload();
+  }
+  version = v;
 }
 
 function press(key) {
@@ -157,7 +202,7 @@ function wire() {
     if (/^[a-z]$/i.test(k)) return e.preventDefault(), press(k.toUpperCase());
     if (k === 'Backspace') return e.preventDefault(), press('BACK');
     if (k.startsWith('Arrow')) sel = move(m, sel, { ArrowRight: 1, ArrowLeft: -1 }[k] || 0, { ArrowDown: 1, ArrowUp: -1 }[k] || 0);
-    else if (k === 'Tab') sel = stepClue(m, sel, e.shiftKey ? -1 : 1, letters);
+    else if (k === 'Tab') sel = nextOpen(m, sel, letters, e.shiftKey ? -1 : 1);
     else if (k === ' ' || k === 'Enter') sel = turn(m, sel);
     else return;
     e.preventDefault(); render();
@@ -181,8 +226,8 @@ function wire() {
     $('kb').append(r);
   }
 
-  $('prev').onclick = () => { sel = stepClue(m, sel, -1, letters); render(); };
-  $('next').onclick = () => { sel = stepClue(m, sel, 1, letters); render(); };
+  $('prev').onclick = () => { sel = nextOpen(m, sel, letters, -1); render(); };
+  $('next').onclick = () => { sel = nextOpen(m, sel, letters, 1); render(); };
   $('clue').onclick = () => { sel = turn(m, sel); render(); };
   $('listBtn').onclick = () => $('clues').classList.toggle('open');
   $('clues').addEventListener('click', e => {
@@ -223,11 +268,12 @@ async function load() {
   const r = await fetch(`${PUZZLE_API}?date=${date}`, { headers: { authorization: `Bearer ${SUPABASE_KEY}`, apikey: SUPABASE_KEY } });
   if (!r.ok) return toast(r.status === 404 ? `No puzzle for ${date} yet.` : `Couldn't load the puzzle (${r.status}).`, 0);
   m = buildModel(await r.json());
-  letters = Array(m.cells.length).fill(''); marks = [...letters]; authors = [...letters];
+  letters = Array(m.cells.length).fill(''); marks = [...letters]; authors = [...letters]; stamp = letters.map(() => 0);
   sel = enter(m, 0, letters);
   buildDom(); wire(); render(); connect();
   document.addEventListener('visibilitychange', () => !document.hidden && snapshot());
   setInterval(() => !document.hidden && snapshot(), RESYNC);
+  checkUpdate(); setInterval(checkUpdate, 60000);
   setInterval(showTime, 1000); showTime();
 }
 
