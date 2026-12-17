@@ -78,7 +78,9 @@ main { flex: 1; min-height: 0; display: flex; }
 #bar { display: flex; align-items: center; min-height: 56px; background: var(--bar); }
 #bar button { font-size: 28px; width: 44px; align-self: stretch; }
 #bar #pencil { font-size: 20px; }
-#bar #pencil.on { background: var(--blue); }
+/* pencil mode on: dark button, and the keys look like what they'll type */
+.pencil #pencil { background: #333; }
+.pencil #kb button { color: #999; font-style: italic; }
 #clue { flex: 1; font-size: 15px; line-height: 1.3; padding: 4px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #clue b { margin-right: 6px; }
 

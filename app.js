@@ -196,7 +196,7 @@ function press(key) {
   edit(r.edits); sel = r.sel; render();
 }
 
-function togglePencil() { pencil = !pencil; $('pencil').classList.toggle('on', pencil); }
+function togglePencil() { pencil = !pencil; document.body.classList.toggle('pencil', pencil); }
 
 function wire() {
   document.addEventListener('keydown', e => {
