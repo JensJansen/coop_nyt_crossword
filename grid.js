@@ -1,6 +1,6 @@
 // Pure puzzle logic, no DOM, so test.js can run it in node.
 // sel = {i: cell index, dir: 'A'|'D'}; letters = array of strings ('' = empty).
-// An "edit" is {i, l, m}: cell i gets letter l and mark m ('' | 'x' wrong | 'r' revealed).
+// An "edit" is {i, l, m}: cell i gets letter l and mark m ('' | 'x' wrong | 'r' revealed | 'p' pencilled guess).
 
 export const flip = d => (d === 'A' ? 'D' : 'A');
 

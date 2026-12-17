@@ -17,7 +17,7 @@ create table if not exists cells (
   date date not null,
   idx int not null check (idx between 0 and 999),
   letter text not null default '',
-  mark text not null default '',         -- '' | 'x' checked wrong | 'r' revealed
+  mark text not null default '',         -- '' | 'x' checked wrong | 'r' revealed | 'p' pencilled guess
   author text not null default '',       -- player name
   primary key (code, date, idx)
 );

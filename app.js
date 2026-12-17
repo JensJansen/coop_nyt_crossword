@@ -19,7 +19,7 @@ while (!name) name = (prompt('Your name (shown to the other players):') || '').t
 localStorage.name = name;
 const TAB = crypto.randomUUID(); // tags our own writes so we can skip their echo
 
-let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false;
+let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false, pencil = false;
 let players = {}, online = {}, activeMs = 0, lastEdit = 0, ch, subscribed = false, tracked = '', trackTimer;
 let queue = Promise.resolve(), changes = 0, stamp = []; // stamp[i] = value of `changes` when cell i last changed here
 const RESYNC = 10000;
@@ -125,7 +125,7 @@ function render() {
     if (!c) return;
     const l = letters[i], bad = marks[i] === 'x' || (autocheck && l && l !== c.a), a = players[authors[i]];
     cellEls[i].className = `c t${c.t}${i === sel.i ? ' sel' : word.has(i) ? ' word' : i in ow ? ` ow${ow[i]}` : ''}${i in oc ? ` oc${oc[i]}` : ''}`
-      + `${a !== undefined ? ` a${a}` : ''}${bad ? ' x' : ''}${marks[i] === 'r' ? ' r' : ''}${l.length > 1 ? ' long' : ''}`;
+      + `${a !== undefined ? ` a${a}` : ''}${bad ? ' x' : ''}${marks[i] === 'r' ? ' r' : ''}${marks[i] === 'p' ? ' p' : ''}${l.length > 1 ? ' long' : ''}`;
     cellEls[i].lastChild.textContent = l;
   });
   clueEls.forEach((li, k) => { li.classList.toggle('cur', k === cur.k); li.classList.toggle('cross', k === cross); });
@@ -192,8 +192,11 @@ async function checkUpdate() {
 
 function press(key) {
   const r = key === 'BACK' ? back(m, { sel, letters }) : type(m, { sel, letters }, key);
+  if (pencil && key !== 'BACK') r.edits.forEach(e => (e.m = 'p')); // a guess: same letter, just drawn faded
   edit(r.edits); sel = r.sel; render();
 }
+
+function togglePencil() { pencil = !pencil; $('pencil').classList.toggle('on', pencil); }
 
 function wire() {
   document.addEventListener('keydown', e => {
@@ -204,6 +207,7 @@ function wire() {
     if (k.startsWith('Arrow')) sel = move(m, sel, { ArrowRight: 1, ArrowLeft: -1 }[k] || 0, { ArrowDown: 1, ArrowUp: -1 }[k] || 0);
     else if (k === 'Tab') sel = nextOpen(m, sel, letters, e.shiftKey ? -1 : 1);
     else if (k === ' ' || k === 'Enter') sel = turn(m, sel);
+    else if (k === '.') return e.preventDefault(), togglePencil();
     else return;
     e.preventDefault(); render();
   });
@@ -226,6 +230,7 @@ function wire() {
     $('kb').append(r);
   }
 
+  $('pencil').onclick = togglePencil;
   $('prev').onclick = () => { sel = nextOpen(m, sel, letters, -1); render(); };
   $('next').onclick = () => { sel = nextOpen(m, sel, letters, 1); render(); };
   $('clue').onclick = () => { sel = turn(m, sel); render(); };
