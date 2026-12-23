@@ -160,7 +160,8 @@ function render() {
     cellEls[i].lastChild.textContent = l;
   });
   clueEls.forEach((li, k) => { li.classList.toggle('cur', k === cur.k); li.classList.toggle('cross', k === cross); });
-  $('clue').replaceChildren(el('b', '', cur.n + cur.dir), cur.text); $('clue').title = cur.text; fitClue();
+  const ct = el('span'); ct.append(el('b', '', cur.n + cur.dir), cur.text);
+  $('clue').replaceChildren(ct); $('clue').title = cur.text; fitClue();
   const nc = Object.keys(notes[cur.k] ?? {}).length;
   $('note').classList.toggle('has', nc > 0); $('note').dataset.n = nc;
   $('who').replaceChildren(...Object.keys(online).map(n => {
@@ -176,10 +177,19 @@ function render() {
   checkDone();
 }
 
-// One line in the clue bar: shrink the font until the clue fits (ellipsis below 9px).
+// One line in the clue bar: shrink the font until the clue fits (clipped below 9px). Measures the
+// inline-block span's own width, not the bar's scrollWidth, which iOS Safari appeared to misreport with text-overflow.
 function fitClue() {
-  const c = $('clue'); c.style.fontSize = '';
-  if (c.scrollWidth > c.clientWidth) c.style.fontSize = `${Math.max(9, 15 * c.clientWidth / c.scrollWidth - 0.2)}px`;
+  const c = $('clue'), t = c.firstChild, cw = c.clientWidth;
+  c.style.fontSize = '';
+  const w = t.offsetWidth;
+  if (w <= cw) return;
+  let f = Math.max(9, 15 * (cw - 6) / (w - 6)); // 6px: the clue number's margin, which doesn't scale
+  for (;;) {
+    c.style.fontSize = `${f}px`;
+    if (f <= 9 || t.offsetWidth <= cw) break;
+    f = Math.max(9, f - 0.5);
+  }
 }
 
 // When the grid becomes full (by anyone, or already full on load): success with everyone who has a
