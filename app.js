@@ -215,13 +215,18 @@ function showTime() {
 
 // Reload when the site is updated, so no one keeps playing on old code. Pre-fetching with
 // cache: 'reload' refreshes the browser cache first, else the reload could serve the old files.
+// The first check compares against the browser's cached copies, which is what this page loaded:
+// a fresh index.html over a stale cached app.js (10 min max-age) would otherwise never reload.
 const FILES = ['index.html', 'app.js', 'grid.js', 'style.css'];
+const etags = (method, cache) => Promise.all(FILES.map(f => fetch(f, { method, cache }).then(r => r.headers.get('etag')))).catch(() => null);
 let version;
 async function checkUpdate() {
-  const tags = await Promise.all(FILES.map(f => fetch(f, { method: 'HEAD', cache: 'no-store' }).then(r => r.headers.get('etag')))).catch(() => null);
+  const tags = await etags('HEAD', 'no-store');
   if (!tags || tags.includes(null)) return; // offline, or a server without ETags (local dev)
   const v = tags.join();
-  if (version && v !== version) {
+  version ??= (await etags('GET', 'force-cache'))?.join() ?? v;
+  if (v !== version && sessionStorage.reloadedFor !== v) { // once per version, in case a browser ignores cache: 'reload'
+    sessionStorage.reloadedFor = v;
     await queue;
     await Promise.all(FILES.map(f => fetch(f, { cache: 'reload' }))).catch(() => {});
     return location.reload();
