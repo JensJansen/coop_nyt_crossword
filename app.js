@@ -177,19 +177,12 @@ function render() {
   checkDone();
 }
 
-// One line in the clue bar: shrink the font until the clue fits (clipped below 9px). Measures the
-// inline-block span's own width, not the bar's scrollWidth, which iOS Safari appeared to misreport with text-overflow.
+// The clue wraps to a second line when long, shrinking the font only to keep it to two lines.
+// Never clipped: below 11px it takes a third line and the bar grows.
 function fitClue() {
-  const c = $('clue'), t = c.firstChild, cw = c.clientWidth;
+  const c = $('clue'), t = c.firstChild;
   c.style.fontSize = '';
-  const w = t.offsetWidth;
-  if (w <= cw) return;
-  let f = Math.max(9, 15 * (cw - 6) / (w - 6)); // 6px: the clue number's margin, which doesn't scale
-  for (;;) {
-    c.style.fontSize = `${f}px`;
-    if (f <= 9 || t.offsetWidth <= cw) break;
-    f = Math.max(9, f - 0.5);
-  }
+  for (let f = 15; f > 11 && t.offsetHeight > 3 * f; ) c.style.fontSize = `${(f -= 0.5)}px`; // line-height 1.2: 3+ lines = 3.6f
 }
 
 // When the grid becomes full (by anyone, or already full on load): success with everyone who has a
@@ -221,27 +214,6 @@ const fmt = ms => {
 };
 function showTime() {
   $('time').textContent = fmt(activeMs + (lastEdit && !solved(m, letters) ? gap(Date.now()) : 0));
-}
-
-// Reload when the site is updated, so no one keeps playing on old code. Pre-fetching with
-// cache: 'reload' refreshes the browser cache first, else the reload could serve the old files.
-// The first check compares against the browser's cached copies, which is what this page loaded:
-// a fresh index.html over a stale cached app.js (10 min max-age) would otherwise never reload.
-const FILES = ['index.html', 'app.js', 'grid.js', 'style.css'];
-const etags = (method, cache) => Promise.all(FILES.map(f => fetch(f, { method, cache }).then(r => r.headers.get('etag')))).catch(() => null);
-let version;
-async function checkUpdate() {
-  const tags = await etags('HEAD', 'no-store');
-  if (!tags || tags.includes(null)) return; // offline, or a server without ETags (local dev)
-  const v = tags.join();
-  version ??= (await etags('GET', 'force-cache'))?.join() ?? v;
-  if (v !== version && sessionStorage.reloadedFor !== v) { // once per version, in case a browser ignores cache: 'reload'
-    sessionStorage.reloadedFor = v;
-    await queue;
-    await Promise.all(FILES.map(f => fetch(f, { cache: 'reload' }))).catch(() => {});
-    return location.reload();
-  }
-  version = v;
 }
 
 function press(key) {
@@ -340,7 +312,6 @@ async function load() {
   buildDom(); wire(); render(); connect();
   document.addEventListener('visibilitychange', () => !document.hidden && snapshot());
   setInterval(() => !document.hidden && snapshot(), RESYNC);
-  checkUpdate(); setInterval(checkUpdate, 60000);
   setInterval(showTime, 1000); showTime();
 }
 

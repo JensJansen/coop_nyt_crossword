@@ -82,7 +82,7 @@ main { flex: 1; min-height: 0; display: flex; }
 #pencil { font-size: 18px; }
 .pencil #pencil { background: #333; }
 .pencil #kb button { color: #999; font-style: italic; }
-#clue { flex: 1; min-width: 0; font-size: 15px; padding: 4px 0; white-space: nowrap; overflow: hidden; }
+#clue { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; padding: 4px 0; overflow-wrap: anywhere; }
 #clue span { display: inline-block; }
 #bar #note { font-size: 20px; position: relative; opacity: .35; }
 #bar #note.has { opacity: 1; }
