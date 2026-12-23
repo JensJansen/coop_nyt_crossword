@@ -20,6 +20,7 @@ localStorage.name = name;
 const TAB = crypto.randomUUID(); // tags our own writes so we can skip their echo
 
 let m, letters, marks, authors, sel, cellEls, clueEls, autocheck = false, pencil = false;
+let notes = {}, noteEls; // notes[clue k] = {author: text}: one note per player per clue
 let players = {}, online = {}, activeMs = 0, lastEdit = 0, ch, subscribed = false, tracked = '', trackTimer;
 let queue = Promise.resolve(), changes = 0, stamp = []; // stamp[i] = value of `changes` when cell i last changed here
 const RESYNC = 10000;
@@ -52,6 +53,26 @@ function edit(list) {
     .then(({ error }) => error && toast(`Not saved: ${error.message}`));
 }
 
+// Notes: set/delete locally, redraw that clue's notes in the list.
+function setNote(k, by, text) {
+  if (!m.clues[k]) return;
+  const n = (notes[k] ??= {});
+  if (text) n[by] = text; else delete n[by];
+  renderNotes(k);
+}
+function renderNotes(k) {
+  noteEls[k].replaceChildren(...Object.entries(notes[k] ?? {}).map(([n, t]) => {
+    const d = el('div'), b = el('b', '', `${n}: `); b.style.color = `var(--p${players[n] ?? 0})`;
+    d.append(b, t); return d;
+  }));
+}
+function saveNote(k, text) {
+  setNote(k, name, text); render();
+  queue = queue
+    .then(() => sb.rpc('put_note', { p_code: group, p_date: date, p_name: name, p_clue: k, p_text: text }))
+    .then(({ error }) => error && toast(`Note not saved: ${error.message}`));
+}
+
 // Full state from the server: on connect, when the tab wakes up, and every RESYNC ms as a safety net
 // for broadcasts lost to a dead socket. Merged per square: a square that changed here while the
 // request was in flight keeps its newer value, every other square takes the server's.
@@ -73,6 +94,9 @@ async function snapshot() {
     letters[i] = l; marks[i] = mk; authors[i] = a;
   });
   players = data.players;
+  // ponytail: notes are replaced wholesale; a note saved mid-request reappears at the next resync
+  notes = {}; for (const [k, a, t] of data.notes ?? []) if (m.clues[k]) (notes[k] ??= {})[a] = t;
+  m.clues.forEach((_, k) => renderNotes(k));
   if (seen === changes) { activeMs = data.active_ms; lastEdit = data.last_edit ? Date.parse(data.last_edit) : 0; }
   render();
 }
@@ -81,6 +105,11 @@ async function snapshot() {
 function connect() {
   const c = ch = sb.channel(`room:${group}:${date}`, { config: { presence: { key: name } } })
     .on('broadcast', { event: 'cells' }, ({ payload: p }) => { if (p.cells[0]?.t !== TAB) { apply(p.cells, p.by); render(); } })
+    .on('broadcast', { event: 'note' }, ({ payload: p }) => {
+      setNote(p.clue, p.by, p.text); render();
+      const c = m.clues[p.clue];
+      if (c && p.text && p.by !== name) toast(`${p.by} on ${c.n}${c.dir}: ${p.text}`, 6000);
+    })
     .on('broadcast', { event: 'players' }, ({ payload: p }) => { players = p.players; render(); })
     .on('presence', { event: 'sync' }, () => { online = c.presenceState(); render(); })
     .subscribe(s => {
@@ -103,10 +132,12 @@ function buildDom() {
   });
   g.replaceChildren(...cellEls);
   clueEls = m.clues.map(c => {
-    const li = el('li'); li.dataset.k = c.k; li.append(el('i', '', c.n), el('span', '', c.text));
+    const li = el('li'), body = el('div', '', c.text); li.dataset.k = c.k; body.append(el('div', 'notes'));
+    li.append(el('i', '', c.n), body);
     $(c.dir === 'A' ? 'across' : 'down').append(li);
     return li;
   });
+  noteEls = clueEls.map(li => li.querySelector('.notes'));
   $('by').textContent = m.by && `by ${m.by}`;
   $('room').textContent = `You are ${name}`;
 }
@@ -129,7 +160,9 @@ function render() {
     cellEls[i].lastChild.textContent = l;
   });
   clueEls.forEach((li, k) => { li.classList.toggle('cur', k === cur.k); li.classList.toggle('cross', k === cross); });
-  $('clue').replaceChildren(el('b', '', cur.n + cur.dir), cur.text);
+  $('clue').replaceChildren(el('b', '', cur.n + cur.dir), cur.text); $('clue').title = cur.text; fitClue();
+  const nc = Object.keys(notes[cur.k] ?? {}).length;
+  $('note').classList.toggle('has', nc > 0); $('note').dataset.n = nc;
   $('who').replaceChildren(...Object.keys(online).map(n => {
     const d = el('span', 'dot', n[0].toUpperCase()); d.title = n; d.style.background = `var(--p${players[n] ?? 0})`; return d;
   }));
@@ -141,6 +174,12 @@ function render() {
     clearTimeout(trackTimer); trackTimer = setTimeout(() => ch.track({ i: sel.i, dir: sel.dir }), 200);
   }
   checkDone();
+}
+
+// One line in the clue bar: shrink the font until the clue fits (ellipsis below 9px).
+function fitClue() {
+  const c = $('clue'); c.style.fontSize = '';
+  if (c.scrollWidth > c.clientWidth) c.style.fontSize = `${Math.max(9, 15 * c.clientWidth / c.scrollWidth - 0.2)}px`;
 }
 
 // When the grid becomes full (by anyone, or already full on load): success with everyone who has a
@@ -231,6 +270,14 @@ function wire() {
   }
 
   $('pencil').onclick = togglePencil;
+  addEventListener('resize', fitClue);
+  // Native prompt: shows the others' notes on this clue, edits ours (blank deletes it).
+  $('note').onclick = () => {
+    const c = clueAt(m, sel), mine = notes[c.k]?.[name] ?? '';
+    const others = Object.entries(notes[c.k] ?? {}).filter(([n]) => n !== name).map(([n, t]) => `${n}: ${t}`);
+    const t = prompt([`${c.n}${c.dir}: ${c.text}`, ...(others.length ? ['', ...others] : []), '', 'Your note (blank removes it):'].join('\n'), mine);
+    if (t !== null && t.trim().slice(0, 140) !== mine) saveNote(c.k, t.trim().slice(0, 140));
+  };
   $('prev').onclick = () => { sel = nextOpen(m, sel, letters, -1); render(); };
   $('next').onclick = () => { sel = nextOpen(m, sel, letters, 1); render(); };
   $('clue').onclick = () => { sel = turn(m, sel); render(); };

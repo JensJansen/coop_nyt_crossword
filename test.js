@@ -42,6 +42,11 @@ const partial = ['A', 'B', 'C', '', '', '', 'F', 'G', 'H']; // both acrosses ful
 assert.deepEqual(nextOpen(m, { i: 0, dir: 'A' }, partial, 1), { i: 3, dir: 'D' });
 assert.deepEqual(nextOpen(m, { i: 0, dir: 'A' }, partial, -1), { i: 5, dir: 'D' });
 assert.equal(isFull(m, partial), false);
+// filled squares are skipped: _B_ + typing at 0 lands on 2, then completing jumps on
+const mid = ['', 'B', '', ...empty.slice(3)];
+assert.equal(type(m, { sel: { i: 0, dir: 'A' }, letters: mid }, 'A').sel.i, 2);
+// no empty square ahead (only behind): plain next square
+assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['', '', 'C', ...empty.slice(3)] }, 'B').sel.i, 2);
 // overwriting a middle letter of a full word does not jump
 assert.equal(type(m, { sel: { i: 1, dir: 'A' }, letters: ['A', 'B', 'C', ...empty.slice(3)] }, 'Q').sel.i, 2);
 

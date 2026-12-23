@@ -14,6 +14,7 @@
   <input type="date" id="date" aria-label="Puzzle date">
   <span id="time">0:00</span>
   <span id="who"></span>
+  <button id="pencil" aria-label="Pencil mode" title="Pencil: guesses are drawn faded (.)">✏️</button>
   <button id="listBtn" aria-label="Clue list">☰</button>
   <button id="menuBtn" aria-label="Menu">⋯</button>
 </header>
@@ -32,7 +33,7 @@
     <p id="by"></p>
   </aside>
 </main>
-<div id="bar"><button id="prev" aria-label="Previous clue">‹</button><div id="clue"></div><button id="next" aria-label="Next clue">›</button><button id="pencil" aria-label="Pencil mode" title="Pencil: guesses are drawn faded (.)">✏️</button></div>
+<div id="bar"><button id="prev" aria-label="Previous clue">‹</button><div id="clue"></div><button id="note" aria-label="Clue notes" title="Notes on this clue">💬</button><button id="next" aria-label="Next clue">›</button></div>
 <div id="kb"></div>
 <div id="msg" hidden></div>
 <dialog id="done"><h2 id="doneTitle"></h2><p id="doneText"></p><form method="dialog"><button>OK</button></form></dialog>

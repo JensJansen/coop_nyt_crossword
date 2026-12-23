@@ -22,7 +22,17 @@ create table if not exists cells (
   primary key (code, date, idx)
 );
 
+create table if not exists notes (       -- one note per player per clue
+  code text not null,
+  date date not null,
+  clue int not null check (clue between 0 and 999),
+  author text not null,
+  text text not null,
+  primary key (code, date, clue, author)
+);
+
 alter table rooms enable row level security;
+alter table notes enable row level security;
 alter table cells enable row level security;
 
 -- Join a room (created on first join). Max 4 players per room. Returns the whole room state.
@@ -46,7 +56,9 @@ begin
     'active_ms', r.active_ms,
     'last_edit', r.last_edit,
     'cells', coalesce((select jsonb_agg(jsonb_build_array(idx, letter, mark, author))
-                       from cells where code = p_code and date = p_date), '[]'));
+                       from cells where code = p_code and date = p_date), '[]'),
+    'notes', coalesce((select jsonb_agg(jsonb_build_array(clue, author, text))
+                       from notes where code = p_code and date = p_date), '[]'));
 end $$;
 
 -- Write letters/marks: p_cells = [{"i": 0, "l": "A", "m": ""}, ...]. Last write wins per cell.
@@ -64,4 +76,20 @@ begin
     from jsonb_array_elements(p_cells) e
   on conflict (code, date, idx) do update set letter = excluded.letter, mark = excluded.mark, author = excluded.author;
   perform realtime.send(jsonb_build_object('by', p_name, 'cells', p_cells), 'cells', 'room:' || p_code || ':' || p_date, false);
+end $$;
+
+-- Set (or, with blank text, delete) the caller's note on clue p_clue. Broadcast as event 'note'.
+create or replace function put_note(p_code text, p_date date, p_name text, p_clue int, p_text text)
+returns void language plpgsql security definer set search_path = public as $$
+declare t text := left(trim(coalesce(p_text, '')), 140);
+begin
+  perform 1 from rooms where code = p_code and date = p_date and players -> p_name is not null;
+  if not found then raise exception 'join the room first'; end if;
+  if t = '' then
+    delete from notes where code = p_code and date = p_date and clue = p_clue and author = p_name;
+  else
+    insert into notes (code, date, clue, author, text) values (p_code, p_date, p_clue, p_name, t)
+    on conflict (code, date, clue, author) do update set text = excluded.text;
+  end if;
+  perform realtime.send(jsonb_build_object('by', p_name, 'clue', p_clue, 'text', t), 'note', 'room:' || p_code || ':' || p_date, false);
 end $$;

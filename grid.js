@@ -50,11 +50,13 @@ export const isFull = (m, letters) => m.cells.every((c, i) => !c || letters[i]);
 
 // Typing and backspace return {edits, sel}.
 // Typing that completes the word (filling its last empty square, or typing in its last square) jumps to the next unfinished clue.
+// Otherwise it moves to the next empty square of the word, skipping filled ones; with none ahead, just the next square.
 export function type(m, { sel, letters }, ch) {
   const w = clueAt(m, sel).cells, p = w.indexOf(sel.i), edits = [{ i: sel.i, l: ch }];
   const after = letters.map((l, i) => (i === sel.i ? ch : l));
   if (w.every(i => after[i]) && (!letters[sel.i] || p === w.length - 1)) return { edits, sel: nextOpen(m, sel, after) };
-  return { edits, sel: { i: w[Math.min(p + 1, w.length - 1)], dir: usableDir(m, sel.i, sel.dir) } };
+  const i = w.slice(p + 1).find(j => !after[j]) ?? w[Math.min(p + 1, w.length - 1)];
+  return { edits, sel: { i, dir: usableDir(m, sel.i, sel.dir) } };
 }
 export function back(m, { sel, letters }) {
   if (letters[sel.i]) return { edits: [{ i: sel.i, l: '' }], sel };
